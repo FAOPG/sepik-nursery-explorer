@@ -140,8 +140,6 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;backgr
 .wrap{animation:rise .5s var(--ease) both}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 header{padding:4px 0 2px}
-.eyebrow{display:flex;align-items:center;gap:8px;margin:0 0 10px;font:600 11px var(--text);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
-.eyebrow::before{content:"";width:22px;height:2px;background:var(--accent);border-radius:2px}
 h1{font-size:30px;letter-spacing:-.02em}
 .lede{font-size:15px;line-height:1.55}
 button,select,input{transition:background-color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease),transform .18s var(--ease),color .18s var(--ease)}
@@ -194,7 +192,6 @@ button,select,input{transition:background-color .18s var(--ease),border-color .1
 
 <div class="wrap">
   <header>
-    <p class="eyebrow">FAO Papua New Guinea</p>
     <h1>Sepik cocoa nursery explorer</h1>
     <p class="lede">138 cocoa nurseries in East Sepik and Sandaun, checked against the EU JRC 2020 forest map and the TerraPNG 2015 land use map. Zoom to any nursery to see which 30 m pixel it sits on.</p>
   </header>
@@ -254,7 +251,6 @@ button,select,input{transition:background-color .18s var(--ease),border-color .1
   <footer class="fao" aria-label="FAO credit">
     <div class="fao-name">Food and Agriculture Organization of the United Nations</div>
     <p>Information provided by FAO Papua New Guinea. &copy; FAO, 2026.</p>
-    <p class="disc">The boundaries and names shown and the designations used on this map do not imply official endorsement or acceptance by the United Nations.</p>
   </footer>
 </div>
 
