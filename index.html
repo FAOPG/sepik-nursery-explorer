@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}:root{color-scheme:light}</style>
+<title>Sepik cocoa nursery explorer</title>
+<meta name="description" content="Interactive map of 138 cocoa nurseries in East Sepik and Sandaun, Papua New Guinea, checked against the EU JRC 2020 forest map and the TerraPNG 2015 land use map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout concept: three layer cards on top act as the layer switcher and the headline count; a pan/zoom map with a pixel viewer beneath it; a filterable nursery list beside it. */
+:root{
+  --bg:#f4f6f2; --surface:#ffffff; --fg:#17211b; --muted:#5a665e; --line:#d6dcd3;
+  --accent:#2c5b86; --accent-fg:#ffffff; --map-bg:#e2e8e2; --forest:#2b6b35;
+  --good:#1e7a3e; --warn:#b3510b; --chip-bg:#ecefe9;
+  --display:"Space Grotesk",system-ui,sans-serif; --text:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111613; --surface:#1a211d; --fg:#e7eee9; --muted:#9aa89f; --line:#2c3832;
+    --accent:#8fb9e6; --accent-fg:#0c1a29; --map-bg:#1f2923; --forest:#4fae61;
+    --good:#6fd08a; --warn:#f2a25c; --chip-bg:#232d27; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111613; --surface:#1a211d; --fg:#e7eee9; --muted:#9aa89f; --line:#2c3832;
+  --accent:#8fb9e6; --accent-fg:#0c1a29; --map-bg:#1f2923; --forest:#4fae61;
+  --good:#6fd08a; --warn:#f2a25c; --chip-bg:#232d27; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--text);
+  padding-block:20px 40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));}
+.wrap{max-width:1260px;margin:0 auto}
+h1{font:600 26px/1.15 var(--display);letter-spacing:-.01em;margin:0 0 6px;text-wrap:balance}
+.lede{margin:0;color:var(--muted);max-width:68ch}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabular{font-variant-numeric:tabular-nums}
+
+.layers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+.layer{text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:block;width:100%}
+.layer[aria-checked="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.layer .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.layer .nm{font:600 15px var(--display)}
+.layer .sub{font-size:12px;color:var(--muted)}
+.layer .big{margin-top:6px;font-size:13px;color:var(--muted)}
+.layer .big b{font:600 24px var(--display);color:var(--fg);margin-right:4px}
+.bar{height:6px;background:var(--chip-bg);border-radius:3px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--good)}
+
+.layout{display:grid;gap:16px;margin-top:16px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:960px){.layout{grid-template-columns:minmax(0,1fr) 340px}}
+.mapbox{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--map-bg);height:clamp(380px,64vh,660px)}
+#map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#map:active{cursor:grabbing}
+.zoom{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:34px;height:34px;border-radius:6px;border:1px solid var(--line);background:var(--surface);font-size:18px;line-height:1;display:grid;place-items:center}
+.zoom button.fit{font-size:11px;font-weight:600}
+#tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;max-width:260px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#status{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);background:var(--map-bg)}
+.hint{margin:8px 2px 0;font-size:12px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 2px 0;font-size:12px;color:var(--muted);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.25);flex:none}
+.mk{width:12px;height:12px;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.mk.f{background:#22d3ee;border-radius:50%}
+.mk.n{background:#ff5a36;transform:rotate(45deg) scale(.85)}
+
+.detail{margin-top:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:14px 16px}
+.dhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.dhead h2{font:600 18px/1.25 var(--display);margin:0;min-width:0;overflow-wrap:anywhere}
+.coord{margin:2px 0 0;color:var(--muted);font-size:12px}
+.nav{display:flex;gap:6px}
+.nav button,.btn{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:5px 10px;font-size:13px}
+.nav button:hover,.btn:hover{border-color:var(--accent)}
+.pix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 10px}
+.pix figure{margin:0;min-width:0}
+.pix canvas{width:100%;height:auto;aspect-ratio:1;display:block;image-rendering:pixelated;border:1px solid var(--line);border-radius:4px;background:var(--map-bg)}
+.pix figcaption{margin-top:6px;font-size:12px;color:var(--muted)}
+.pix figcaption b{display:block;color:var(--fg);font-weight:600;font-size:13px}
+.res{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
+.res.on{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+.res.off{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.note{margin:0;font-size:13px;max-width:75ch}
+.pixnote{margin:4px 0 0;font-size:12px;color:var(--muted)}
+
+.side{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:14px;min-width:0;align-self:start}
+.side h2{font:600 15px var(--display);margin:0 0 10px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.filters button{border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:3px 10px;font-size:12px}
+.filters button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+#q{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:7px 10px;font:inherit;margin-bottom:8px}
+.count{font-size:12px;color:var(--muted);margin:0 0 6px}
+.list{list-style:none;margin:0;padding:0;max-height:560px;overflow:auto;border-top:1px solid var(--line)}
+@media (max-width:959px){.list{max-height:380px}}
+.row{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:8px 4px}
+.row:hover{background:var(--chip-bg)}
+.row[aria-current="true"]{background:var(--chip-bg);box-shadow:inset 3px 0 0 var(--accent)}
+.row .nm{min-width:0;overflow-wrap:anywhere;font-size:13px}
+.bd{display:flex;gap:3px;flex:none}
+.bd i{font-style:normal;font-size:10px;font-weight:600;padding:1px 5px;border-radius:3px;border:1px solid}
+.bd i.on{background:var(--good);border-color:var(--good);color:var(--bg)}
+.bd i.off{border-color:var(--warn);color:var(--warn)}
+
+.attrs{margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.attrs h3{font:600 13px var(--display);margin:0 0 8px}
+.attrs dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;margin:0}
+.attrs dl>div{min-width:0}
+.attrs dt{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.attrs dd{margin:1px 0 0;font-size:13px;overflow-wrap:anywhere}
+.attrs dd.na{color:var(--muted);font-style:italic}
+.attrs .wide{grid-column:1/-1}
+.attrs .src{margin:8px 0 0;font-size:12px;color:var(--muted)}
+.row .nm small{display:block;color:var(--muted);font-size:11px}
+select#dsel{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:7px 10px;font:inherit;margin-bottom:8px}
+.foot{margin-top:22px;font-size:12px;color:var(--muted);max-width:90ch;display:grid;gap:6px}
+.foot p{margin:0}
+@media (max-width:700px){
+  .layers{grid-template-columns:1fr}
+  h1{font-size:22px}
+  .pix{gap:8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header>
+    <h1>Sepik cocoa nursery explorer</h1>
+    <p class="lede">138 cocoa nurseries in East Sepik and Sandaun, checked against the EU JRC 2020 forest map and the TerraPNG 2015 land use map. Zoom to any nursery to see which 30 m pixel it sits on.</p>
+  </header>
+
+  <div class="layers" id="layers" role="radiogroup" aria-label="Map layer"></div>
+
+  <div class="layout">
+    <section>
+      <div class="mapbox">
+        <canvas id="map" tabindex="0" aria-label="Map of cocoa nurseries. Drag to pan, scroll to zoom, arrow keys pan, plus and minus zoom."></canvas>
+        <div class="zoom">
+          <button id="zin" aria-label="Zoom in">+</button>
+          <button id="zout" aria-label="Zoom out">&minus;</button>
+          <button id="zfit" class="fit" aria-label="Show all nurseries">All</button>
+        </div>
+        <div id="tip" hidden></div>
+        <div id="status">Loading raster data&hellip;</div>
+      </div>
+      <p class="hint">Drag to pan, scroll or pinch to zoom, or pick a nursery. Past the dashed squares the map shows individual 30 m pixels.</p>
+      <div class="legend" id="legend"></div>
+
+      <div class="detail" id="detail" aria-live="polite">
+        <div class="dhead">
+          <div>
+            <h2 id="dName">Select a nursery</h2>
+            <p class="coord tabular" id="dCoord"></p>
+          </div>
+          <div class="nav">
+            <button id="prev" aria-label="Previous nursery in list">&larr; Prev</button>
+            <button id="next" aria-label="Next nursery in list">Next &rarr;</button>
+            <button id="zoomto" class="btn">Zoom to nursery</button>
+          </div>
+        </div>
+        <div class="pix" id="pix"></div>
+        <p class="note" id="dNote"></p>
+        <p class="pixnote">Each square is one 30 m pixel; the outlined pixel holds the nursery's GPS point.</p>
+        <div class="attrs" id="attrs"></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <h2>Nurseries</h2>
+      <div class="filters" id="filters" role="group" aria-label="Filter nurseries"></div>
+      <select id="dsel" aria-label="Filter by district"></select>
+      <input id="q" type="search" placeholder="Search name, village or LLG" aria-label="Search nurseries by name, village or LLG" autocomplete="off">
+      <p class="count tabular" id="count"></p>
+      <ul class="list" id="list"></ul>
+    </aside>
+  </div>
+
+  <div class="foot">
+    <p id="counts-note"></p>
+    <p>Pixel values come from 30 m GeoTIFF exports of each map. The overview is generalised to 240 m; the detail squares around each nursery are the full 30 m data. JRC v1 is the earlier, now deprecated, release. TerraPNG colours follow the class legend used in the project's QGIS style; the official class codes are still to be confirmed with CCDA. TerraPNG forest means primary and secondary forest.</p>
+    <p>Recorded attributes come from the nursery and group layers of the project's Google My Maps file and are shown as entered, with blanks marked "Not recorded". A group's established date is the date the group was set up, matched to the nursery by name or by a group point within 300 m; it may differ from when the nursery site was cleared or planted. Contact names and phone numbers are not shown.</p>
+    <p>Sources: EC Joint Research Centre, Global Forest Cover 2020 (v4 and v1), via Google Earth Engine; Climate Change and Development Authority, TerraPNG Land Use Map 2015; nursery locations from the FAO PNG Google My Maps layer.</p>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var $=function(s){return document.querySelector(s)};
+var LAYERS=[
+  {key:'v4',name:'JRC 2020 v4',sub:'current'},
+  {key:'v1',name:'JRC 2020 v1',sub:'deprecated'},
+  {key:'tp',name:'TerraPNG 2015',sub:'land use'}
+];
+var TP={0:['No class',null],11:['Primary forest','#267300'],12:['Secondary forest','#4CE600'],20:['Grassland','#D1FF73'],
+  30:['Cropland','#FFFF00'],39:['Land-use change','#FFAA00'],40:['Settlements','#FF00FF'],50:['Other land','#CCCCCC'],60:['Wetlands','#0070FF']};
+var FILTERS=[['all','All'],['both','Forest in v4 and TerraPNG'],['none','Not forest in either'],['jrc','Forest in v4 only'],['terra','Forest in TerraPNG only']];
+var EXT={w:140.9998,e:144.8299,n:-2.6084,s:-5.3665};
+var D=null, ov={}, chips=null, pts=[], geo=null;
+var li=0, sel=-1, flt='all', dist='all', query='', hover=-1;
+var v={cx:142.9,cy:-3.99,ppd:200}, W=300, H=300, dpr=1;
+var cv=$('#map'), ctx=cv.getContext('2d');
+var PAL=null, ovCan={}, chipCan={};
+var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function rgb(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(function(c){return c+c}).join('');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
+function palette(){
+  var f=css('--forest'), b=css('--map-bg'), key=f+'|'+b;
+  if(!PAL||PAL.key!==key){PAL={key:key,forest:rgb(f),bg:rgb(b),forestHex:f,bgHex:b};ovCan={};chipCan={};}
+  return PAL;
+}
+function isForest(k,val){return k==='tp'?(val===11||val===12):val===1}
+function pix(k,val,opaque){
+  var p=PAL;
+  if(k==='tp'){var t=TP[val];if(t&&t[1]){var c=rgb(t[1]);return [c[0],c[1],c[2],255]}}
+  else if(val===1){return [p.forest[0],p.forest[1],p.forest[2],255]}
+  return opaque?[p.bg[0],p.bg[1],p.bg[2],255]:[0,0,0,0];
+}
+
+function inflate(b64){
+  var bin=Uint8Array.from(atob(b64),function(c){return c.charCodeAt(0)});
+  var s=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Response(s).arrayBuffer().then(function(b){return new Uint8Array(b)});
+}
+
+function getOv(j){
+  var k=LAYERS[j].key; if(ovCan[k]) return ovCan[k];
+  var c=document.createElement('canvas'); c.width=geo.ow; c.height=geo.oh;
+  var x=c.getContext('2d'), im=x.createImageData(geo.ow,geo.oh), a=ov[k], d=im.data;
+  var lut=[]; for(var q=0;q<256;q++) lut[q]=pix(k,q,false);
+  for(var i=0;i<a.length;i++){var p=lut[a[i]];d[i*4]=p[0];d[i*4+1]=p[1];d[i*4+2]=p[2];d[i*4+3]=p[3]}
+  x.putImageData(im,0,0); ovCan[k]=c; return c;
+}
+function getChip(i,j){
+  var key=i*3+j; if(chipCan[key]) return chipCan[key];
+  var N=geo.N, c=document.createElement('canvas'); c.width=N; c.height=N;
+  var x=c.getContext('2d'), im=x.createImageData(N,N), d=im.data, k=LAYERS[j].key, base=(i*3+j)*N*N;
+  for(var q=0;q<N*N;q++){var p=pix(k,chips[base+q],true);d[q*4]=p[0];d[q*4+1]=p[1];d[q*4+2]=p[2];d[q*4+3]=255}
+  x.putImageData(im,0,0); chipCan[key]=c; return c;
+}
+
+function X(lon){return W/2+(lon-v.cx)*v.ppd}
+function Y(lat){return H/2+(v.cy-lat)*v.ppd}
+function clampPpd(p){return Math.max(fitPpd()*0.8,Math.min(90000,p))}
+function fitPpd(){return Math.min(W/((EXT.e-EXT.w)*1.05),H/((EXT.n-EXT.s)*1.05))}
+function fit(){v.cx=(EXT.w+EXT.e)/2;v.cy=(EXT.n+EXT.s)/2;v.ppd=Math.min(W/((EXT.e-EXT.w)*1.05),H/((EXT.n-EXT.s)*1.05));}
+
+function cat(i){var p=pts[i],a=isForest('v4',p.v4),b=isForest('tp',p.tp);return a&&b?'both':(!a&&!b?'none':(a?'jrc':'terra'))}
+function visible(i){
+  if(flt!=='all'&&cat(i)!==flt) return false;
+  if(dist!=='all'&&pts[i].di!==dist) return false;
+  if(query){var p=pts[i], hay=(p.n+' '+p.vi+' '+p.ll+' '+p.di).toLowerCase(); if(hay.indexOf(query)<0) return false}
+  return true;
+}
+function fmtDate(iso){
+  if(!iso) return '';
+  var d=new Date(iso+'T00:00:00'); return isNaN(d)?iso:d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+}
+function renderAttrs(p){
+  function dd(v,extra){return v?'<dd>'+esc(v)+(extra?' <span style="color:var(--muted)">('+esc(extra)+')</span>':'')+'</dd>':'<dd class="na">Not recorded</dd>'}
+  function item(k,v,extra,wide){return '<div'+(wide?' class="wide"':'')+'><dt>'+k+'</dt>'+dd(v,extra)+'</div>'}
+  var h='<h3>Recorded attributes</h3><dl>';
+  h+=item('Province',p.pv)+item('District',p.di)+item('LLG',p.ll)+item('Ward',p.wd)+item('Village',p.vi);
+  h+=item('Training given',p.tr)+item('Budwood garden',p.bu);
+  h+=item('Materials distributed',p.md,p.mt)+item('Seedlings distributed',p.sd,p.sn&&p.sn!=='0'?p.sn+' seedlings':'');
+  h+=item('Matched group',p.gn,p.gn?(p.gm==='name'?'matched by name':'nearest group point'):'');
+  h+=item('Group established',fmtDate(p.gd));
+  h+=item('Group members',p.gt)+item('Group registrations',p.gr&&p.gr.length?p.gr.join(', '):'');
+  h+='</dl>';
+  if(p.gd) h+='<p class="src">The established date belongs to the matched group and may differ from when this nursery site was cleared or planted.</p>';
+  return h;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function vals(i){var p=pts[i];return [p.v4,p.v1,p.tp]}
+
+var raf=0;
+function draw(){raf=0; if(!D) return;
+  palette();
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle=PAL.bgHex; ctx.fillRect(0,0,W,H);
+  var j=li, k=LAYERS[j].key, o=geo.org[k], s=o[2];
+  ctx.imageSmoothingEnabled=false;
+  var cOv=getOv(j);
+  ctx.drawImage(cOv,X(o[0]),Y(o[1]),geo.ow*geo.B*s*v.ppd,geo.oh*geo.B*s*v.ppd);
+  var size=geo.N*s*v.ppd;
+  if(s*v.ppd>=0.9){
+    ctx.save(); ctx.setLineDash([4,3]); ctx.lineWidth=1; ctx.strokeStyle=css('--muted');
+    for(var i=0;i<pts.length;i++){
+      var c=pts[i].c[j], lon0=o[0]+(c[0]-geo.half)*s, lat0=o[1]-(c[1]-geo.half)*s;
+      var x=X(lon0), y=Y(lat0);
+      if(x>W||y>H||x+size<0||y+size<0) continue;
+      ctx.drawImage(getChip(i,j),x,y,size,size);
+      ctx.strokeRect(Math.round(x)+.5,Math.round(y)+.5,size,size);
+    }
+    ctx.restore();
+  }
+  var dim=[],on=[];
+  for(var n=0;n<pts.length;n++){ if(n===sel) continue; (visible(n)?on:dim).push(n) }
+  ctx.globalAlpha=.3; dim.forEach(function(n){marker(n,j,5)}); ctx.globalAlpha=1;
+  on.forEach(function(n){marker(n,j,6.5)});
+  if(sel>=0){
+    var p=pts[sel], c2=p.c[j];
+    if(s*v.ppd>=3){
+      var px=X(o[0]+c2[0]*s), py=Y(o[1]-c2[1]*s), sz=s*v.ppd;
+      ctx.lineWidth=4; ctx.strokeStyle='#000'; ctx.strokeRect(px,py,sz,sz);
+      ctx.lineWidth=2; ctx.strokeStyle='#fff'; ctx.strokeRect(px,py,sz,sz);
+    }
+    var mx=X(p.lo), my=Y(p.la);
+    ctx.lineWidth=5; ctx.strokeStyle='#000'; ctx.beginPath(); ctx.arc(mx,my,12,0,6.2832); ctx.stroke();
+    ctx.lineWidth=3; ctx.strokeStyle='#ffd400'; ctx.beginPath(); ctx.arc(mx,my,12,0,6.2832); ctx.stroke();
+    marker(sel,j,6.5);
+  }
+  scaleBar();
+}
+function marker(n,j,r){
+  var p=pts[n], x=X(p.lo), y=Y(p.la);
+  if(x<-20||y<-20||x>W+20||y>H+20) return;
+  var f=isForest(LAYERS[j].key,vals(n)[j]);
+  ctx.lineWidth=2; ctx.strokeStyle='#fff'; ctx.beginPath();
+  if(f){ctx.fillStyle='#22d3ee';ctx.arc(x,y,r,0,6.2832)}
+  else{var q=r*1.3;ctx.fillStyle='#ff5a36';ctx.moveTo(x,y-q);ctx.lineTo(x+q,y);ctx.lineTo(x,y+q);ctx.lineTo(x-q,y);ctx.closePath()}
+  ctx.stroke(); ctx.fill();
+  ctx.lineWidth=1; ctx.strokeStyle='rgba(0,0,0,.45)'; ctx.stroke();
+}
+function scaleBar(){
+  var mpp=111320/v.ppd, steps=[10,20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000], m=steps[0];
+  for(var i=0;i<steps.length;i++){ if(steps[i]/mpp<=130) m=steps[i] }
+  var len=m/mpp, x=14, y=H-16, fg=css('--fg');
+  var lbl=m>=1000?(m/1000)+' km':m+' m';
+  ctx.font='12px '+css('--text');
+  ctx.fillStyle=PAL.bgHex; ctx.globalAlpha=.8; ctx.fillRect(x-6,y-18,len+12+ctx.measureText(lbl).width+16,28); ctx.globalAlpha=1;
+  ctx.strokeStyle=fg; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x,y-6); ctx.lineTo(x,y); ctx.lineTo(x+len,y); ctx.lineTo(x+len,y-6); ctx.stroke();
+  ctx.fillStyle=fg; ctx.font='12px '+css('--text'); ctx.fillText(lbl,x+len+8,y);
+}
+function req(){ if(!raf) raf=requestAnimationFrame(draw) }
+
+function resize(){
+  var r=cv.getBoundingClientRect(); dpr=window.devicePixelRatio||1;
+  var first=(W===300&&H===300);
+  W=Math.max(200,r.width); H=Math.max(200,r.height);
+  cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+  if(first&&D) fit();
+  req();
+}
+
+function zoomAt(px,py,f){
+  var lon=v.cx+(px-W/2)/v.ppd, lat=v.cy-(py-H/2)/v.ppd, np=clampPpd(v.ppd*f);
+  v.ppd=np; v.cx=lon-(px-W/2)/np; v.cy=lat+(py-H/2)/np; req();
+}
+var anim=0;
+function flyTo(cx,cy,ppd){
+  cancelAnimationFrame(anim);
+  if(reduce){v.cx=cx;v.cy=cy;v.ppd=ppd;req();return}
+  var a={cx:v.cx,cy:v.cy,lp:Math.log(v.ppd)}, b={cx:cx,cy:cy,lp:Math.log(ppd)}, t0=performance.now(), dur=450;
+  (function step(t){
+    var u=Math.min(1,(t-t0)/dur), e=1-Math.pow(1-u,3);
+    v.cx=a.cx+(b.cx-a.cx)*e; v.cy=a.cy+(b.cy-a.cy)*e; v.ppd=Math.exp(a.lp+(b.lp-a.lp)*e); draw();
+    if(u<1) anim=requestAnimationFrame(step);
+  })(performance.now());
+}
+function detailPpd(){return W<520?16000:24000}
+
+var ptrs=new Map(), drag=null, pinch=null;
+function pos(e){var r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+cv.addEventListener('pointerdown',function(e){
+  cancelAnimationFrame(anim);
+  cv.setPointerCapture(e.pointerId); var p=pos(e); ptrs.set(e.pointerId,p);
+  if(ptrs.size===1){drag={x:p.x,y:p.y,cx:v.cx,cy:v.cy,moved:0}}
+  else if(ptrs.size===2){
+    var a=Array.from(ptrs.values()), mid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};
+    pinch={d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),ppd:v.ppd,lon:v.cx+(mid.x-W/2)/v.ppd,lat:v.cy-(mid.y-H/2)/v.ppd}; drag=null;
+  }
+});
+cv.addEventListener('pointermove',function(e){
+  var p=pos(e);
+  if(ptrs.has(e.pointerId)) ptrs.set(e.pointerId,p);
+  if(pinch&&ptrs.size===2){
+    var a=Array.from(ptrs.values()), d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y), mid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};
+    v.ppd=clampPpd(pinch.ppd*d/pinch.d); v.cx=pinch.lon-(mid.x-W/2)/v.ppd; v.cy=pinch.lat+(mid.y-H/2)/v.ppd; req(); return;
+  }
+  if(drag&&ptrs.size===1){
+    var dx=p.x-drag.x, dy=p.y-drag.y; drag.moved=Math.max(drag.moved,Math.hypot(dx,dy));
+    v.cx=drag.cx-dx/v.ppd; v.cy=drag.cy+dy/v.ppd; req(); hideTip(); return;
+  }
+  if(e.pointerType==='mouse') showTip(p);
+});
+function end(e){
+  var p=pos(e), wasClick=drag&&drag.moved<5&&ptrs.size===1;
+  ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; if(ptrs.size===0) drag=null;
+  if(wasClick){var h=hit(p.x,p.y); if(h>=0) select(h,false)}
+}
+cv.addEventListener('pointerup',end);
+cv.addEventListener('pointercancel',function(e){ptrs.delete(e.pointerId);pinch=null;drag=null});
+cv.addEventListener('pointerleave',hideTip);
+cv.addEventListener('wheel',function(e){e.preventDefault();var p=pos(e);zoomAt(p.x,p.y,Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0016)))},{passive:false});
+cv.addEventListener('dblclick',function(e){var p=pos(e);zoomAt(p.x,p.y,2)});
+cv.addEventListener('keydown',function(e){
+  var st=60/v.ppd, k=e.key, used=true;
+  if(k==='ArrowLeft') v.cx-=st; else if(k==='ArrowRight') v.cx+=st; else if(k==='ArrowUp') v.cy+=st; else if(k==='ArrowDown') v.cy-=st;
+  else if(k==='+'||k==='=') zoomAt(W/2,H/2,1.5); else if(k==='-') zoomAt(W/2,H/2,1/1.5); else used=false;
+  if(used){e.preventDefault();req()}
+});
+$('#zin').onclick=function(){zoomAt(W/2,H/2,1.6)};
+$('#zout').onclick=function(){zoomAt(W/2,H/2,1/1.6)};
+$('#zfit').onclick=function(){var s={cx:v.cx,cy:v.cy,ppd:v.ppd};fit();var t={cx:v.cx,cy:v.cy,ppd:v.ppd};v.cx=s.cx;v.cy=s.cy;v.ppd=s.ppd;flyTo(t.cx,t.cy,t.ppd)};
+
+function hit(x,y){
+  var best=-1,bd=14*14;
+  for(var i=0;i<pts.length;i++){
+    if(!visible(i)&&i!==sel) continue;
+    var dx=X(pts[i].lo)-x, dy=Y(pts[i].la)-y, d=dx*dx+dy*dy;
+    if(d<bd){bd=d;best=i}
+  }
+  return best;
+}
+var tip=$('#tip');
+function showTip(p){
+  var h=hit(p.x,p.y); hover=h;
+  if(h<0){hideTip();return}
+  tip.textContent=pts[h].n+(pts[h].vi?' ('+pts[h].vi+')':''); tip.hidden=false;
+  var w=tip.offsetWidth; tip.style.left=Math.min(Math.max(6,p.x+14),W-w-6)+'px'; tip.style.top=Math.max(6,p.y-30)+'px';
+  cv.style.cursor='pointer';
+}
+function hideTip(){tip.hidden=true;cv.style.cursor=''}
+
+/* ---------- UI ---------- */
+function counts(){
+  return LAYERS.map(function(L,j){var n=0;for(var i=0;i<pts.length;i++) if(isForest(L.key,vals(i)[j])) n++;return n});
+}
+function renderLayers(){
+  var c=counts(), el=$('#layers'); el.innerHTML='';
+  LAYERS.forEach(function(L,j){
+    var b=document.createElement('button'); b.className='layer'; b.setAttribute('role','radio'); b.setAttribute('aria-checked',j===li?'true':'false');
+    var pct=(c[j]/pts.length*100);
+    b.innerHTML='<span class="top"><span class="nm">'+L.name+'</span><span class="sub">'+L.sub+'</span></span>'+
+      '<span class="big tabular"><b>'+c[j]+'</b>of '+pts.length+' nurseries on forest ('+pct.toFixed(1)+'%)</span>'+
+      '<span class="bar"><i style="width:'+pct+'%"></i></span>';
+    b.onclick=function(){li=j;renderLayers();renderLegend();req()};
+    el.appendChild(b);
+  });
+  $('#counts-note').textContent='Counts at 30 m pixels: JRC v4 '+c[0]+', JRC v1 '+c[1]+', TerraPNG '+c[2]+' of '+pts.length+'. Earth Engine at JRC’s native 10 m gave 66 of 138 for v4, so single-pixel counts shift a little with resolution.';
+}
+function renderLegend(){
+  var L=LAYERS[li], h='';
+  h+='<span><i class="mk f"></i>nursery on forest</span><span><i class="mk n"></i>not on forest</span>';
+  if(L.key==='tp'){
+    Object.keys(TP).forEach(function(k){var t=TP[k]; if(t[1]) h+='<span><i class="sw" style="background:'+t[1]+'"></i>'+t[0]+'</span>'});
+  } else h+='<span><i class="sw" style="background:var(--forest)"></i>forest pixel</span><span>no fill: not forest</span>';
+  $('#legend').innerHTML=h;
+}
+function renderFilters(){
+  var el=$('#filters'); el.innerHTML='';
+  var n={all:pts.length,both:0,none:0,jrc:0,terra:0}; for(var i=0;i<pts.length;i++) n[cat(i)]++;
+  FILTERS.forEach(function(f){
+    var b=document.createElement('button'); b.setAttribute('aria-pressed',flt===f[0]?'true':'false'); b.textContent=f[1]+' ('+n[f[0]]+')';
+    b.onclick=function(){flt=f[0];renderFilters();renderList();req()}; el.appendChild(b);
+  });
+}
+var order=[];
+function renderList(){
+  order=[]; for(var i=0;i<pts.length;i++) if(visible(i)) order.push(i);
+  order.sort(function(a,b){return pts[a].n.localeCompare(pts[b].n)});
+  var ul=$('#list'); ul.innerHTML='';
+  $('#count').textContent=order.length+' of '+pts.length+' nurseries shown';
+  var frag=document.createDocumentFragment();
+  order.forEach(function(i){
+    var li_=document.createElement('li'), b=document.createElement('button'); b.className='row'; b.dataset.i=i;
+    if(i===sel) b.setAttribute('aria-current','true');
+    var vv=vals(i), bd=LAYERS.map(function(L,j){var f=isForest(L.key,vv[j]);return '<i class="'+(f?'on':'off')+'" title="'+L.name+(f?': forest':': not forest')+'">'+(L.key==='tp'?'TP':L.key)+'</i>'}).join('');
+    b.setAttribute('aria-label',pts[i].n);
+    b.innerHTML='<span class="nm"><span></span><small></small></span><span class="bd">'+bd+'</span>';
+    b.querySelector('.nm span').textContent=pts[i].n;
+    b.querySelector('small').textContent=[pts[i].vi,pts[i].di].filter(Boolean).join(', ');
+    b.onclick=function(){select(i,true)};
+    li_.appendChild(b); frag.appendChild(li_);
+  });
+  ul.appendChild(frag);
+}
+var PW=12, PS=7;
+function renderDetail(){
+  if(sel<0) return;
+  var p=pts[sel], vv=vals(sel);
+  $('#dName').textContent=p.n;
+  $('#dCoord').textContent=Math.abs(p.la).toFixed(5)+'° S, '+p.lo.toFixed(5)+'° E';
+  var host=$('#pix'); host.innerHTML='';
+  LAYERS.forEach(function(L,j){
+    var fig=document.createElement('figure'), c=document.createElement('canvas'), n=2*PW+1; c.width=c.height=n*PS;
+    var x=c.getContext('2d'), N=geo.N, base=(sel*3+j)*N*N, half=geo.half;
+    for(var yy=0;yy<n;yy++) for(var xx=0;xx<n;xx++){
+      var pv=pix(L.key,chips[base+(half-PW+yy)*N+(half-PW+xx)],true);
+      x.fillStyle='rgb('+pv[0]+','+pv[1]+','+pv[2]+')'; x.fillRect(xx*PS,yy*PS,PS,PS);
+    }
+    x.lineWidth=4; x.strokeStyle='#000'; x.strokeRect(PW*PS+2,PW*PS+2,PS-4,PS-4);
+    x.lineWidth=2; x.strokeStyle='#fff'; x.strokeRect(PW*PS+1,PW*PS+1,PS-2,PS-2);
+    var f=isForest(L.key,vv[j]), label=L.key==='tp'?(TP[vv[j]]?TP[vv[j]][0]:'Class '+vv[j]):(f?'Forest pixel':'Not forest');
+    var cap=document.createElement('figcaption');
+    cap.innerHTML='<b>'+L.name+'</b><span class="res '+(f?'on':'off')+'"></span>';
+    cap.querySelector('.res').textContent=(f?'On forest':'Not forest')+(L.key==='tp'?': '+label:'');
+    fig.appendChild(c); fig.appendChild(cap); host.appendChild(fig);
+  });
+  var a=isForest('v4',vv[0]), b=isForest('tp',vv[2]), cls=TP[vv[2]]?TP[vv[2]][0]:'unclassified', t;
+  if(a&&b) t='JRC v4 and TerraPNG both place this nursery on forest.';
+  else if(!a&&!b) t='Neither JRC v4 nor TerraPNG places this nursery on forest (TerraPNG: '+cls.toLowerCase()+').';
+  else if(a) t='JRC v4 places this nursery on forest; TerraPNG classes the pixel as '+cls.toLowerCase()+'.';
+  else t='TerraPNG places this nursery on forest ('+cls.toLowerCase()+'); JRC v4 does not.';
+  if(isForest('v1',vv[1])&&!a) t+=' The deprecated JRC v1 also counted it as forest.';
+  $('#dNote').textContent=t;
+  $('#attrs').innerHTML=renderAttrs(p);
+  var rows=$('#list').querySelectorAll('.row'); rows.forEach(function(r){ if(+r.dataset.i===sel){r.setAttribute('aria-current','true');r.scrollIntoView({block:'nearest'})} else r.removeAttribute('aria-current') });
+}
+function select(i,fly){
+  sel=i; renderDetail(); req();
+  if(fly){var p=pts[i]; flyTo(p.lo,p.la,detailPpd())}
+}
+$('#zoomto').onclick=function(){if(sel>=0){var p=pts[sel];flyTo(p.lo,p.la,detailPpd())}};
+function step(d){
+  if(!order.length) return;
+  var k=order.indexOf(sel); k=k<0?0:(k+d+order.length)%order.length; select(order[k],true);
+}
+$('#prev').onclick=function(){step(-1)};
+$('#next').onclick=function(){step(1)};
+$('#q').addEventListener('input',function(e){query=e.target.value.trim().toLowerCase();renderList();req()});
+function renderDistricts(){
+  var m={}; pts.forEach(function(p){m[p.di]=(m[p.di]||0)+1});
+  var s=$('#dsel'); s.innerHTML='<option value="all">All districts ('+pts.length+')</option>'+
+    Object.keys(m).sort().map(function(k){return '<option value="'+esc(k)+'">'+esc(k||'No district')+' ('+m[k]+')</option>'}).join('');
+  s.onchange=function(){dist=s.value;renderList();req()};
+}
+
+new ResizeObserver(resize).observe(cv);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){setTimeout(function(){renderDetail();req()},50)});
+new MutationObserver(function(){setTimeout(function(){palette();renderDetail();req()},50)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---------- load ---------- */
+if(typeof DecompressionStream==='undefined'){
+  $('#status').textContent='This browser cannot unpack the map data. Please use a recent Chrome, Edge, Safari or Firefox.';
+  return;
+}
+fetch('data.json').then(function(r){return r.json()}).then(function(d){
+  D=d; pts=d.pts; geo=d.geo;
+  return Promise.all([inflate(d.ov.v4),inflate(d.ov.v1),inflate(d.ov.tp),inflate(d.chips)]);
+}).then(function(a){
+  ov.v4=a[0]; ov.v1=a[1]; ov.tp=a[2]; chips=a[3];
+  palette();
+  var first=0; for(var i=0;i<pts.length;i++){ if(pts[i].v4===1&&pts[i].tp===30){first=i;break} }
+  sel=first;
+  renderLayers(); renderLegend(); renderFilters(); renderDistricts(); renderList();
+  W=300;H=300; resize(); fit(); renderDetail();
+  $('#status').hidden=true; draw();
+}).catch(function(err){
+  $('#status').textContent='Could not load the map data. Reload the page to try again.';
+  if(window.console) console.error(err);
+});
+})();
+</script>
+
+</body>
+</html>
