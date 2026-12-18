@@ -245,7 +245,7 @@ button,select,input{transition:background-color .18s var(--ease),border-color .1
   <div class="foot">
     <p id="counts-note"></p>
     <p>Pixel values come from 30 m GeoTIFF exports of each map. The overview is generalised to 240 m; the detail squares around each nursery are the full 30 m data. JRC v1 is the earlier, now deprecated, release. TerraPNG colours follow the class legend used in the project's QGIS style; the official class codes are still to be confirmed with CCDA. TerraPNG forest means primary and secondary forest.</p>
-    <p>Recorded attributes come from the nursery and group layers of the project's Google My Maps file and are shown as entered, with blanks marked "Not recorded". A group's established date is the date the group was set up, matched to the nursery by name or by a group point within 300 m; it may differ from when the nursery site was cleared or planted. Contact names and phone numbers are not shown.</p>
+    <p>Recorded attributes come from the nursery and group layers of the project's Google My Maps file and are shown as entered, with blanks marked "Not recorded". Survey answers come from the 2022 STREIT nursery monitoring survey (87 of the 138 nurseries). A group's established date is the date the group was set up, matched to the nursery by name or by a group point within 300 m; it may differ from when the nursery site was cleared or planted. Contact names and phone numbers are not shown.</p>
     <p>Sources: EC Joint Research Centre, Global Forest Cover 2020 (v4 and v1), via Google Earth Engine; Climate Change and Development Authority, TerraPNG Land Use Map 2015; nursery locations from the FAO PNG Google My Maps layer.</p>
   </div>
   <footer class="fao" aria-label="FAO credit">
@@ -339,6 +339,11 @@ function renderAttrs(p){
   h+=item('Group established',fmtDate(p.gd));
   h+=item('Group members',p.gt)+item('Group registrations',p.gr&&p.gr.length?p.gr.join(', '):'');
   h+='</dl>';
+  if(p.sv){ var q=p.sv;
+    h+='<h3 style="margin-top:16px">2022 monitoring survey</h3><dl>';
+    h+=item('Nursery before the programme',q.b)+item('Developed by',q.dv)+item('Seedlings on hand',q.sh?Number(q.sh).toLocaleString('en'):'')+item('Seedling condition',q.co)+item('Survey photo date',fmtDate(q.dt));
+    h+='</dl><p class="src">From the August 2022 STREIT nursery monitoring survey, matched to this nursery by GPS point. The photo date is taken from the survey photo record.</p>';
+  } else h+='<p class="src">This nursery is not in the 2022 monitoring survey.</p>';
   if(p.gd) h+='<p class="src">The established date belongs to the matched group and may differ from when this nursery site was cleared or planted.</p>';
   return h;
 }
